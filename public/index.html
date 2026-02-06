@@ -4,25 +4,25 @@
     <meta charset="utf-8">
     <title>3D City Open World</title>
     <style>
-        body { margin: 0; overflow: hidden; font-family: sans-serif; }
+        body { margin: 0; overflow: hidden; font-family: sans-serif; background-color: #000; }
         #chat-container {
             position: absolute; bottom: 20px; left: 20px; width: 300px;
-            display: none; /* 처음엔 숨김 */
+            display: none; z-index: 100;
         }
-        #chat-input { width: 100%; padding: 10px; background: rgba(0,0,0,0.5); color: white; border: none; }
+        #chat-input { width: 100%; padding: 10px; background: rgba(0,0,0,0.7); color: white; border: 1px solid #fff; outline: none; }
         #instructions {
             position: absolute; top: 10px; left: 10px; color: white;
-            background: rgba(0,0,0,0.5); padding: 10px; pointer-events: none;
+            background: rgba(0,0,0,0.5); padding: 10px; pointer-events: none; z-index: 100;
         }
     </style>
 </head>
 <body>
     <div id="instructions">
-        W,A,S,D: 이동 | 마우스: 시점 전환 | 클릭: 게임 시작<br>
-        ENTER: 채팅 입력
+        W,A,S,D: 이동 | 마우스: 시점 전환 | 클릭: 화면 고정<br>
+        ENTER: 채팅 입력 (입력 후 다시 ENTER로 전송)
     </div>
     <div id="chat-container">
-        <input type="text" id="chat-input" placeholder="메시지를 입력하고 엔터...">
+        <input type="text" id="chat-input" placeholder="메시지를 입력하세요...">
     </div>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -32,10 +32,8 @@
     <script>
         const socket = io();
         let scene, camera, renderer, controls;
-        let players = {}; // 다른 플레이어들의 3D 모델 저장
+        let players = {}; 
         let myId = null;
-        
-        // 이동 관련 변수
         let moveForward = false, moveBackward = false, moveLeft = false, moveRight = false;
         let prevTime = performance.now();
         const velocity = new THREE.Vector3();
@@ -45,69 +43,49 @@
         animate();
 
         function init() {
-            // 1. 씬 & 카메라 설정
             scene = new THREE.Scene();
-            scene.background = new THREE.Color(0x87CEEB); // 하늘색
+            scene.background = new THREE.Color(0x87CEEB);
             scene.fog = new THREE.Fog(0x87CEEB, 0, 750);
 
             camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 1, 1000);
-            camera.position.y = 10;
-
-            // 2. 조명
+            
             const light = new THREE.HemisphereLight(0xeeeeff, 0x777788, 0.75);
             scene.add(light);
 
-            // 3. 렌더러
             renderer = new THREE.WebGLRenderer({ antialias: true });
             renderer.setSize(window.innerWidth, window.innerHeight);
             document.body.appendChild(renderer.domElement);
 
-            // 4. 1인칭 컨트롤
             controls = new THREE.PointerLockControls(camera, document.body);
-            
-            const instructions = document.getElementById('instructions');
-            document.addEventListener('click', () => {
-                if(!isChatting) controls.lock();
-            });
-            controls.addEventListener('lock', () => instructions.style.display = 'none');
-            controls.addEventListener('unlock', () => {
-                if(!isChatting) instructions.style.display = 'block';
-            });
+            document.addEventListener('click', () => { if(!isChatting) controls.lock(); });
 
             scene.add(controls.getObject());
 
-            // 5. 도시(맵) 생성 - 간단한 바닥과 랜덤 빌딩
-            const floorGeometry = new THREE.PlaneGeometry(2000, 2000, 100, 100);
-            const floorMaterial = new THREE.MeshLambertMaterial({ color: 0x333333 }); // 아스팔트 색
-            const floor = new THREE.Mesh(floorGeometry, floorMaterial);
+            // 바닥 생성
+            const floor = new THREE.Mesh(
+                new THREE.PlaneGeometry(2000, 2000),
+                new THREE.MeshLambertMaterial({ color: 0x444444 })
+            );
             floor.rotation.x = -Math.PI / 2;
             scene.add(floor);
 
-            // 빌딩 생성 (랜덤 박스)
-            const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
-            const boxMaterial = new THREE.MeshPhongMaterial({ color: 0xaaaaaa }); // 회색 건물
-            
-            for (let i = 0; i < 300; i++) {
-                const building = new THREE.Mesh(boxGeometry, boxMaterial);
-                building.position.x = Math.floor(Math.random() * 20 - 10) * 20;
-                building.position.z = Math.floor(Math.random() * 20 - 10) * 20;
-                building.position.y = Math.random() * 20 + 10; // 높이
-                building.scale.x = Math.random() * 10 + 5;
-                building.scale.z = Math.random() * 10 + 5;
-                building.scale.y = building.position.y * 2; // 스케일 조정
-                scene.add(building);
+            // 간단한 빌딩들
+            const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+            for (let i = 0; i < 100; i++) {
+                const mesh = new THREE.Mesh(boxGeo, new THREE.MeshPhongMaterial({ color: 0x888888 }));
+                mesh.position.set(Math.random()*400-200, 25, Math.random()*400-200);
+                mesh.scale.set(10, 50, 10);
+                scene.add(mesh);
             }
 
-            // 6. 키보드 이벤트 (이동 & 채팅)
             document.addEventListener('keydown', onKeyDown);
             document.addEventListener('keyup', onKeyUp);
             
-            // 7. 소켓 이벤트 리스너
-            socket.on('connect', () => { myId = socket.id; });
+            socket.on('connect', () => { myId = socket.id; console.log("Connected as:", myId); });
             socket.on('currentPlayers', (serverPlayers) => {
-                for (let id in serverPlayers) {
-                    if (id !== myId) addOtherPlayer(id, serverPlayers[id]);
-                }
+                Object.keys(serverPlayers).forEach(id => {
+                    if (id !== socket.id) addOtherPlayer(id, serverPlayers[id]);
+                });
             });
             socket.on('newPlayer', (data) => addOtherPlayer(data.id, data.player));
             socket.on('playerDisconnected', (id) => removeOtherPlayer(id));
@@ -115,95 +93,77 @@
             socket.on('chatUpdate', (data) => updatePlayerChat(data));
         }
 
-        // --- 채팅 시스템 ---
-        const chatInput = document.getElementById('chat-input');
-        const chatContainer = document.getElementById('chat-container');
-        let isChatting = false;
-
-        function toggleChat() {
-            if (isChatting) {
-                // 채팅 전송
-                if (chatInput.value.trim() !== "") {
-                    socket.emit('chatMessage', chatInput.value);
-                    chatInput.value = "";
-                }
-                chatContainer.style.display = 'none';
-                controls.lock(); // 다시 게임으로 포커스
-                isChatting = false;
-            } else {
-                // 채팅창 열기
-                controls.unlock(); // 마우스 잠금 해제
-                chatContainer.style.display = 'block';
-                chatInput.focus();
-                isChatting = true;
-            }
-        }
-
-        // --- 플레이어 관리 함수들 ---
         function addOtherPlayer(id, data) {
-            // 다른 플레이어는 빨간색 캡슐로 표시
-            const geometry = new THREE.CapsuleGeometry(1, 2, 4, 8);
-            const material = new THREE.MeshBasicMaterial({ color: 0xff0000 }); 
+            console.log("Adding player:", id);
+            // 에러 해결: CapsuleGeometry 대신 CylinderGeometry 사용
+            const geometry = new THREE.CylinderGeometry(1, 1, 4, 12); 
+            const material = new THREE.MeshPhongMaterial({ color: 0xff0000 });
             const mesh = new THREE.Mesh(geometry, material);
+            mesh.position.set(data.x, 2, data.z); // 바닥 높이 조절
             
-            mesh.position.set(data.x, data.y, data.z);
-            
-            // 채팅 말풍선용 스프라이트 생성
-            const chatCanvas = document.createElement('canvas');
-            const context = chatCanvas.getContext('2d');
-            chatCanvas.width = 256; chatCanvas.height = 64;
-            const texture = new THREE.CanvasTexture(chatCanvas);
-            const spriteMaterial = new THREE.SpriteMaterial({ map: texture });
-            const sprite = new THREE.Sprite(spriteMaterial);
-            sprite.position.y = 2.5; // 머리 위
-            sprite.scale.set(10, 2.5, 1);
-            mesh.add(sprite); // 플레이어 메쉬에 붙임
+            // 채팅용 캔버스
+            const canvas = document.createElement('canvas');
+            canvas.width = 512; canvas.height = 128;
+            const texture = new THREE.CanvasTexture(canvas);
+            const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture }));
+            sprite.position.y = 4;
+            sprite.scale.set(8, 2, 1);
+            mesh.add(sprite);
 
-            mesh.userData = { chatContext: context, chatTexture: texture }; // 참조 저장
-            
+            mesh.userData = { canvas, texture };
             players[id] = mesh;
             scene.add(mesh);
         }
 
         function removeOtherPlayer(id) {
-            if (players[id]) {
-                scene.remove(players[id]);
-                delete players[id];
-            }
+            if (players[id]) { scene.remove(players[id]); delete players[id]; }
         }
 
         function updatePlayerPosition(data) {
             if (players[data.id]) {
-                players[data.id].position.set(data.x, data.y, data.z);
+                players[data.id].position.set(data.x, 2, data.z);
                 players[data.id].rotation.y = data.rotation;
             }
         }
 
         function updatePlayerChat(data) {
-            // 내 말풍선도 보여주고 싶다면 로직 추가 필요, 여기선 타인만 처리
             if (players[data.id]) {
-                const ctx = players[data.id].userData.chatContext;
-                const tex = players[data.id].userData.chatTexture;
-                
-                // 캔버스 초기화 및 텍스트 그리기
-                ctx.clearRect(0, 0, 256, 64);
-                if (data.msg) {
-                    ctx.fillStyle = "rgba(0,0,0,0.5)";
-                    ctx.fillRect(0, 0, 256, 64);
-                    ctx.font = "30px Arial";
-                    ctx.fillStyle = "white";
-                    ctx.textAlign = "center";
-                    ctx.fillText(data.msg, 128, 40);
+                const { canvas, texture } = players[data.id].userData;
+                const ctx = canvas.getContext('2d');
+                ctx.clearRect(0, 0, 512, 128);
+                if(data.msg) {
+                    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+                    ctx.fillRect(0, 0, 512, 128);
+                    ctx.font = 'bold 50px Arial';
+                    ctx.fillStyle = 'white';
+                    ctx.textAlign = 'center';
+                    ctx.fillText(data.msg, 256, 80);
                 }
-                tex.needsUpdate = true;
+                texture.needsUpdate = true;
             }
         }
 
-        // --- 입력 처리 ---
-        function onKeyDown(event) {
-            if (event.code === 'Enter') { toggleChat(); return; }
-            if (isChatting) return; // 채팅 중엔 이동 불가
+        const chatInput = document.getElementById('chat-input');
+        const chatContainer = document.getElementById('chat-container');
+        let isChatting = false;
 
+        function onKeyDown(event) {
+            if (event.code === 'Enter') {
+                if (isChatting) {
+                    if (chatInput.value.trim() !== "") socket.emit('chatMessage', chatInput.value);
+                    chatInput.value = "";
+                    chatContainer.style.display = 'none';
+                    controls.lock();
+                    isChatting = false;
+                } else {
+                    controls.unlock();
+                    chatContainer.style.display = 'block';
+                    chatInput.focus();
+                    isChatting = true;
+                }
+                return;
+            }
+            if (isChatting) return;
             switch (event.code) {
                 case 'KeyW': moveForward = true; break;
                 case 'KeyA': moveLeft = true; break;
@@ -221,44 +181,27 @@
             }
         }
 
-        // --- 게임 루프 ---
         function animate() {
             requestAnimationFrame(animate);
-
             const time = performance.now();
-            
-            if (controls.isLocked === true) {
+            if (controls.isLocked) {
                 const delta = (time - prevTime) / 1000;
-
                 velocity.x -= velocity.x * 10.0 * delta;
                 velocity.z -= velocity.z * 10.0 * delta;
-
                 direction.z = Number(moveForward) - Number(moveBackward);
                 direction.x = Number(moveRight) - Number(moveLeft);
                 direction.normalize();
-
                 if (moveForward || moveBackward) velocity.z -= direction.z * 400.0 * delta;
                 if (moveLeft || moveRight) velocity.x -= direction.x * 400.0 * delta;
-
                 controls.moveRight(-velocity.x * delta);
                 controls.moveForward(-velocity.z * delta);
-
-                // 서버로 내 위치 전송 (너무 자주는 부하가 걸리므로 필요할 때 최적화 가능)
-                const myPos = controls.getObject().position;
-                const myRot = controls.getObject().rotation.y;
-                socket.emit('playerMovement', { x: myPos.x, y: myPos.y, z: myPos.z, rotation: myRot });
+                
+                const pos = controls.getObject().position;
+                socket.emit('playerMovement', { x: pos.x, y: pos.y, z: pos.z, rotation: camera.rotation.y });
             }
-
             prevTime = time;
             renderer.render(scene, camera);
         }
-
-        // 윈도우 리사이즈 처리
-        window.addEventListener('resize', () => {
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(window.innerWidth, window.innerHeight);
-        });
     </script>
 </body>
 </html>
